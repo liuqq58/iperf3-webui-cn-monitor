@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>iPerf3 网络测速</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/js/gauge.min.js"></script>
+    <style>
+        :root {
+    --primary: {{ theme.primary|default('#6366f1') }};
+    --secondary: {{ theme.secondary|default('#1e1b4b') }};
+    --background: {{ theme.background|default('#0f172a') }};
+    --text: {{ theme.text|default('#ffffff') }};
+    --card_bg: {{ theme.card_bg|default('rgba(255, 255, 255, 0.05)') }};
+    --card_border: {{ theme.card_border|default('rgba(255, 255, 255, 0.1)') }};
+    --input_bg: {{ theme.input_bg|default('rgba(255, 255, 255, 0.08)') }};
+    --hover_bg: {{ theme.hover_bg|default('rgba(255, 255, 255, 0.12)') }};
+    --speedometer_gradient_1: {{theme.speedometer_gradient_1|default('#8b5cf6')}};
+    --speedometer_gradient_2: {{theme.speedometer_gradient_2|default('#6366f1')}};
+    --speedometer_gradient_3: {{theme.speedometer_gradient_3|default('#3b82f6')}};
+}
+
+        body {
+            background: var(--background);
+            color: var(--text);
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', 'PingFang SC', sans-serif;
+        }
+
+        .field label,
+        #runBtn,
+        #output h2,
+        footer p {
+            font-weight: 600;
+        }
+
+        .number div {
+            font-weight: 700;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div class="header-content">
+            <div class="title-wrapper">
+                <div class="title">
+                    <h1>iPerf3 <span class="gradient-text">网络测速</span></h1>
+                    <span class="version-badge">汉化增强版</span>
+                </div>
+                <p id="iperf_version" class="subtitle">正在加载版本信息…</p>
+            </div>
+        </div>
+        <nav class="tabs">
+            <button id="tabQuick" class="tab-btn active">⚡ 快速测速</button>
+            <button id="tabMonitor" class="tab-btn">📈 持续监测</button>
+        </nav>
+    </header>
+
+    <div class="setup-wrap">
+        <section class="card client-setup">
+            <div class="setup-head">
+                <h2>💻 终端电脑准备（测本机网卡必读）</h2>
+                <button id="setupToggle" class="mini-btn" type="button">收起</button>
+            </div>
+            <div id="setupBody">
+                <p class="setup-note">测试引擎跑在 NAS 上。要测<b>当前这台电脑</b>的网卡，先在这台电脑运行 iperf3 服务端，再把「目标 IP」填为本机 IP（有一键填入按钮）。</p>
+                <div class="setup-downloads">
+                    <a class="dl-btn" href="/static/downloads/iperf3-lan-test-kit.zip" download>📦 下载完整套件（程序 + 编号脚本 + 说明，一个 zip 全含 · 约 1.2 MB · NAS 局域网高速下载）</a>
+                </div>
+                <ol class="setup-steps">
+                    <li>下载并<b>解压</b>套件到任意目录（如 <code>D:\iperf3</code>）——所有文件已在同一文件夹，<b>无需移动任何文件</b>。</li>
+                    <li>双击 <code>1-firewall-allow.bat</code> 放行防火墙（弹管理员确认点「是」，只需做一次）。</li>
+                    <li>双击 <code>2-start-server.bat</code> 启动服务端，看到 <code>Server listening on 5201</code> 即就绪，<b>窗口保持打开</b>。</li>
+                    <li>回到本页：目标 IP 点「填入目标」→ 选方向 / 时长 → 开始测试。</li>
+                </ol>
+                <p class="setup-faq">❓ 为什么不能网页直接启动？浏览器安全限制不允许网页运行本地程序，双击 .bat 已是最接近「一键调用」的方式。测完关闭服务端窗口即可停止。</p>
+            </div>
+        </section>
+    </div>
+
+    <div id="quickPane">
+    <main class="container">
+        <!-- 仪表盘 -->
+        <div class="speedometer-section">
+            <div class="speedometer-container">
+                <canvas id="speedometer" class="speedometer"></canvas>
+                <div class="number">
+                    <div id="current-value">0</div>
+                    <div class="units">Mbps</div>
+                </div>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-label">状态</div>
+                    <div class="stat-value status">就绪</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">平均</div>
+                    <div class="stat-value avg_speed">--</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">峰值</div>
+                    <div class="stat-value max_speed">--</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 控制区 -->
+        <div class="controls-section">
+            <div class="card">
+                <button id="openPopupBtn" class="server-select-btn">
+                    <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/>
+                    </svg>
+                    选择公共 iPerf3 服务器
+                </button>
+                <div id="selectedServer"></div>
+            </div>
+
+            <div class="card">
+                <div class="my-ip-row">🖥️ 本机 IP：<b id="myIpQuick">检测中…</b><button id="fillIpQuick" class="mini-btn" type="button">填入目标</button></div>
+                <div class="input-group">
+                    <div class="input-wrapper">
+                        <label for="target">目标 IP</label>
+                        <input type="text" id="target" value="{{ default_target }}" placeholder="输入 IP 地址">
+                    </div>
+                    <div class="input-wrapper input-small">
+                        <label for="port">端口</label>
+                        <input type="text" id="port" value="{{ default_port }}" placeholder="5201">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>协议</label>
+                    <div class="toggle-container">
+                        <button id="tcpBtn" class="toggle-btn active">
+                            <span class="toggle-label">TCP</span>
+                        </button>
+                        <button id="udpBtn" class="toggle-btn">
+                            <span class="toggle-label">UDP</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>方向</label>
+                    <div class="toggle-container">
+                        <button id="uploadBtn" class="toggle-btn active">
+                            <svg class="toggle-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/>
+                            </svg>
+                            <span class="toggle-label">上传</span>
+                        </button>
+                        <button id="downloadBtn" class="toggle-btn">
+                            <svg class="toggle-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/>
+                            </svg>
+                            <span class="toggle-label">下载</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>单位</label>
+                    <div class="toggle-container three-col">
+                        <button id="Kbits" class="unit-btn toggle-btn">Kbps</button>
+                        <button id="Mbits" class="unit-btn toggle-btn active">Mbps</button>
+                        <button id="Gbits" class="unit-btn toggle-btn">Gbps</button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="streams">并发流数</label>
+                    <input type="number" id="streams" min="1" max="10" value="8">
+                </div>
+
+                <div class="field" id="bandwidth-field" style="display: none;">
+                    <label for="bandwidth">每流带宽 <span class="hint">（0 为不限速）</span></label>
+                    <input type="string" id="bandwidth" value="0">
+                </div>
+            </div>
+
+            <button id="runBtn" class="run-btn">
+                <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                </svg>
+                开始测速
+            </button>
+        </div>
+
+        <!-- 输出区 -->
+        <div class="card output-card" id="output">
+            <h2>
+                <svg class="section-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                原始输出
+            </h2>
+            <pre id="result">等待开始…</pre>
+        </div>
+    </main>
+    </div>
+
+    <!-- 持续监测面板 -->
+    <div id="monitorPane" style="display:none;">
+    <main class="container monitor-container">
+        <div class="card monitor-note">
+            <strong>ℹ️ 测的是哪条链路？</strong>
+            本页面控制的 iPerf3 客户端运行在 <b>NAS 上</b>，流量路径是 NAS ↔ 目标 IP。
+            要测<b>终端电脑的网卡</b>：请在电脑上运行 <code>iperf3 -s</code>，然后把下方目标 IP 填成<b>电脑的局域网 IP</b>。
+            目标填 NAS 自己（10.11.12.8）测的是 NAS 内部回环，不经过电脑网卡。
+            <div class="my-ip-row">🖥️ 本机 IP（当前访问本页的电脑）：<b id="myIpMonitor">检测中…</b><button id="fillIpMonitor" class="mini-btn" type="button">填入目标</button></div>
+        </div>
+
+        <div class="monitor-grid">
+            <div class="card monitor-controls">
+                <h2 class="monitor-title">监测参数</h2>
+                <div class="input-group">
+                    <div class="input-wrapper">
+                        <label for="mTarget">目标 IP</label>
+                        <input type="text" id="mTarget" value="10.11.12.8" placeholder="输入 IP 地址">
+                    </div>
+                    <div class="input-wrapper input-small">
+                        <label for="mPort">端口</label>
+                        <input type="text" id="mPort" value="5201" placeholder="5201">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>协议</label>
+                    <div class="toggle-container">
+                        <button id="mTcp" class="toggle-btn active" data-v="tcp"><span class="toggle-label">TCP</span></button>
+                        <button id="mUdp" class="toggle-btn" data-v="udp"><span class="toggle-label">UDP</span></button>
+                    </div>
+                    <p class="hint monitor-hint">UDP 模式在结束时结算抖动与丢包率，更适合稳定性诊断</p>
+                </div>
+
+                <div class="field">
+                    <label>方向（相对 NAS 客户端）</label>
+                    <div class="toggle-container">
+                        <button id="mUpload" class="toggle-btn active" data-v="upload"><span class="toggle-label">NAS 发送</span></button>
+                        <button id="mDownload" class="toggle-btn" data-v="download"><span class="toggle-label">NAS 接收</span></button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="mDuration">监测时长</label>
+                    <select id="mDuration">
+                        <option value="60">1 分钟</option>
+                        <option value="300" selected>5 分钟</option>
+                        <option value="600">10 分钟</option>
+                        <option value="1800">30 分钟</option>
+                        <option value="3600">1 小时</option>
+                        <option value="custom">自定义…</option>
+                    </select>
+                    <input type="number" id="mDurationCustom" min="5" max="86400" value="600" style="display:none;margin-top:0.5rem;" placeholder="秒数（5-86400）">
+                </div>
+
+                <div class="field">
+                    <label for="mInterval">采样间隔</label>
+                    <select id="mInterval">
+                        <option value="1" selected>每 1 秒</option>
+                        <option value="2">每 2 秒</option>
+                        <option value="5">每 5 秒</option>
+                        <option value="10">每 10 秒</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="mStreams">并发流数</label>
+                    <input type="number" id="mStreams" min="1" max="16" value="1">
+                </div>
+
+                <div class="field" id="mBwField" style="display:none;">
+                    <label for="mBandwidth">UDP 目标带宽 <span class="hint">（如 100M / 1G，0 为不限）</span></label>
+                    <input type="text" id="mBandwidth" value="100M">
+                </div>
+
+                <div class="field">
+                    <label for="mUnits">速度单位</label>
+                    <select id="mUnits">
+                        <option value="Kbps">Kbps</option>
+                        <option value="Mbps" selected>Mbps</option>
+                        <option value="Gbps">Gbps</option>
+                    </select>
+                </div>
+
+                <div class="monitor-btns">
+                    <button id="mStartBtn" class="run-btn">▶ 开始监测</button>
+                    <button id="mStopBtn" class="run-btn stop-btn" disabled>■ 停止</button>
+                </div>
+            </div>
+
+            <div class="monitor-right">
+                <div class="card">
+                    <div class="monitor-status-row">
+                        <span id="mStatus" class="m-status">就绪</span>
+                        <span id="mProgressText" class="hint"></span>
+                    </div>
+                    <div class="progress-track"><div id="mProgressBar" class="progress-fill"></div></div>
+                    <div class="stats-grid monitor-stats">
+                        <div class="stat-card"><div class="stat-label">当前</div><div class="stat-value" id="mCur">--</div></div>
+                        <div class="stat-card"><div class="stat-label">平均</div><div class="stat-value" id="mAvg">--</div></div>
+                        <div class="stat-card"><div class="stat-label">最低</div><div class="stat-value" id="mMin">--</div></div>
+                        <div class="stat-card"><div class="stat-label">最高</div><div class="stat-value" id="mMax">--</div></div>
+                        <div class="stat-card"><div class="stat-label">抖动</div><div class="stat-value" id="mJitter">--</div></div>
+                        <div class="stat-card"><div class="stat-label">丢包率</div><div class="stat-value" id="mLoss">--</div></div>
+                    </div>
+                    <span class="hint metric-hint" id="mMetricHint"></span>
+                </div>
+
+                <div class="card chart-card">
+                    <h2 class="monitor-title">速度曲线 <span class="hint" id="mChartUnit">(Mbps)</span></h2>
+                    <canvas id="mChart"></canvas>
+                </div>
+
+                <div class="card" id="mVerdict" style="display:none;"></div>
+                <div class="card" id="mEventsCard" style="display:none;">
+                    <h2 class="monitor-title">异常信息</h2>
+                    <pre id="mEvents"></pre>
+                </div>
+            </div>
+        </div>
+    </main>
+    </div>
+
+    <!-- 服务器选择弹窗 -->
+    <div id="overlay"></div>
+    <div id="popup" class="popup">
+        <div class="popup-header">
+            <h2>选择服务器</h2>
+            <button class="close-btn" onclick="document.getElementById('popup').style.display='none'; document.getElementById('overlay').style.display='none';">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <input type="text" id="searchInput" placeholder="搜索服务器…">
+        <div class="table-container">
+            <table id="csvTable">
+                <thead></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <footer>
+        <p>基于开源项目 <a href="https://github.com/MaddyDev-glitch/iperf3-webui" target="_blank">iPerf3-WebUI</a> 汉化修改 · 新增持续监测</p>
+    </footer>
+
+    <script type="module" src="/static/js/main.js"></script>
+    <script src="/static/js/monitor.js"></script>
+</body>
+
+</html>

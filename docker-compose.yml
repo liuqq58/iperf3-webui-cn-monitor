@@ -1,0 +1,16 @@
+services:
+  iperf3-webui:
+    build: .
+    container_name: iperf3-webui
+    restart: unless-stopped
+    # 推荐 host 网络：bridge 网络下容器→宿主机 UDP 5201 可能不通（checksum offload 问题）
+    network_mode: host
+    environment:
+      - PORT=8520
+      # 可选：指定 iperf3 二进制（例如挂载进来的静态编译新版）
+      # - IPERF3_BIN=/opt/iperf3/iperf3-3.22.1
+    # volumes:
+    #   - ./bin:/opt/iperf3:ro
+    # 若不用 host 网络，改为 bridge + 端口映射（注意上面的 UDP 限制）：
+    # ports:
+    #   - "8520:5000"
